@@ -146,7 +146,7 @@ export function embedSymbols(project) {
 
 // ------------------------------------------------------------------ skapa
 export function newSheet(name = 'Blad 1', system = '', room = '') {
-  return { id: uid('sh'), name, system, room, comps: [], lines: [], junctions: [], arrows: [], texts: [] };
+  return { id: uid('sh'), name, system, room, comps: [], lines: [], junctions: [], arrows: [], texts: [], shapes: [] };
 }
 
 export function newProject(name = 'Nytt projekt') {
@@ -170,7 +170,7 @@ export function normalizeProject(p) {
     s.name = s.name || 'Blad';
     s.system = s.system || '';
     s.room = s.room || '';
-    for (const k of ['comps', 'lines', 'junctions', 'arrows', 'texts']) if (!Array.isArray(s[k])) s[k] = [];
+    for (const k of ['comps', 'lines', 'junctions', 'arrows', 'texts', 'shapes']) if (!Array.isArray(s[k])) s[k] = [];
     for (const c of s.comps) { c.rot = c.rot || 0; c.tag = c.tag || ''; c.comment = c.comment || ''; }
     for (const l of s.lines) { l.a = l.a || null; l.b = l.b || null; if (!l.medium) l.medium = mediumOf(l.kind).id; }
   }

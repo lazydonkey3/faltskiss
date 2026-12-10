@@ -189,10 +189,23 @@ export function buildDisplay(project, sh, opt = {}) {
   sh.comps.forEach((c, i) => { const out = []; compPrims(out, project, c, opt); groups.push({ z: zOf(c), order: 1e5 + i, out }); });
   sh.arrows.forEach((a, i) => { const out = []; arrowPrims(out, sh, a); groups.push({ z: zOf(a), order: 2e5 + i, out }); });
   sh.texts.forEach((t, i) => groups.push({ z: zOf(t), order: 3e5 + i, out: [{ t: 'tx', x: t.x, y: t.y, text: t.text, s: t.size || 12, anchor: 'start', fill: INK, bold: false, halo: true }] }));
+  // Former (rektangel, ellips) ritas som standard underst, som ramar runt annat.
+  (sh.shapes || []).forEach((f, i) => groups.push({ z: zOf(f), order: -1e5 + i, out: shapePrims(f) }));
   groups.sort((p, q) => p.z - q.z || p.order - q.order);
   const out = [];
   for (const g of groups) out.push(...g.out);
   return out;
+}
+
+export function shapePoints(f) {
+  const x0 = Math.min(f.x1, f.x2), x1 = Math.max(f.x1, f.x2), y0 = Math.min(f.y1, f.y2), y1 = Math.max(f.y1, f.y2);
+  if (f.kind !== 'ellipse') return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, out = [];
+  for (let i = 0; i < 64; i++) { const a = (i / 64) * Math.PI * 2; out.push({ x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }); }
+  return out;
+}
+export function shapePrims(f) {
+  return [{ t: 'pl', pts: shapePoints(f), closed: true, stroke: INK, w: 1.4, dash: f.dash ? [6, 4] : null, fill: f.fill ? '#ffffff' : null, join: f.kind === 'ellipse' ? 'round' : 'miter' }];
 }
 
 // ------------------------------------------------------------------ SVG

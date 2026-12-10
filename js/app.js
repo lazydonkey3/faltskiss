@@ -23,6 +23,8 @@ const S = {
   ortho: Store.getPref('ortho', true),
   arrowMode: 'flow',
   flowStyle: Store.getPref('flowStyle', 'fill'),
+  textMode: 'text', // text | rect | ellipse
+  shapeDraft: null,
   symbol: Store.getPref('symbol', null),
   sel: null, // {type, id, at}
   draft: null, // pågående ledning
@@ -212,6 +214,12 @@ function renderOverlay() {
     s += `<path d="M${a.p.x} ${a.p.y}L${p2.x} ${p2.y}" stroke="#111" stroke-width="${px(1.6)}" stroke-dasharray="${px(6)} ${px(4)}"/>`;
     s += `<circle cx="${a.p.x}" cy="${a.p.y}" r="${px(4)}" fill="#111"/>`;
   }
+  if (S.shapeDraft) {
+    const a = S.shapeDraft.p, b = S.snap ? S.snap.p : a;
+    const pts = R.shapePoints({ kind: S.textMode, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+    s += `<path d="${pathD(pts)}Z" fill="none" stroke="#111" stroke-width="${px(1.6)}" stroke-dasharray="${px(6)} ${px(4)}"/>`;
+    s += `<circle cx="${a.x}" cy="${a.y}" r="${px(4)}" fill="#111"/>`;
+  }
   // Fästpunkt som kommer att väljas
   if (S.snap && (S.pointerDown || S.ptype === 'mouse') && ['line', 'comp', 'arrow'].includes(S.tool) || (S.snap && S.dragging && S.dragging.kind === 'end')) {
     const sn = S.snap;
@@ -258,6 +266,10 @@ function selOverlay(sh, px) {
       const tp = R.refTextPos(o);
       s += handle(tp, 'd');
     }
+  } else if (sel.type === 'shape') {
+    const r = R.shapePoints({ ...o, kind: 'rect' });
+    s += `<path d="${pathD(r)}Z" fill="rgba(10,132,255,0.06)" stroke="${SEL}" stroke-width="${px(1.5)}" stroke-dasharray="${px(5)} ${px(3)}"/>`;
+    for (const p of r) s += handle(p);
   } else if (sel.type === 'text') {
     const w = R.textWidth(o.text, o.size || 12);
     s += `<rect x="${o.x - px(4)}" y="${o.y - (o.size || 12) * 0.7}" width="${w + px(8)}" height="${(o.size || 12) * 1.4}" fill="none" stroke="${SEL}" stroke-width="${px(1.5)}" stroke-dasharray="${px(5)} ${px(3)}"/>`;
@@ -268,7 +280,7 @@ function selOverlay(sh, px) {
 function findSel(sel) {
   if (!sel) return null;
   const sh = sheet();
-  const map = { comp: sh.comps, line: sh.lines, jn: sh.junctions, arrow: sh.arrows, text: sh.texts };
+  const map = { comp: sh.comps, line: sh.lines, jn: sh.junctions, arrow: sh.arrows, text: sh.texts, shape: sh.shapes || [] };
   return map[sel.type] ? M.byId(map[sel.type], sel.id) : null;
 }
 
@@ -349,6 +361,8 @@ function updatePill() {
   if (S.snap && (S.pointerDown || S.ptype === 'mouse')) t = snapText(S.snap);
   if (!t && S.draft) t = S.draft.pts.length === 1 ? 'Tryck ut hörn eller slutpunkt' : 'Tryck på sista punkten igen eller Klar för att avsluta';
   if (!t && S.refDraft) t = 'Tryck där pilen ska peka';
+  if (!t && S.shapeDraft) t = 'Tryck där motsatt hörn ska vara';
+  if (!t && S.tool === 'text' && S.textMode !== 'text' && !S.shapeDraft) t = 'Tryck ut första hörnet';
   el.pill.textContent = t;
   el.pill.hidden = !t;
 }
@@ -445,7 +459,7 @@ function draftBack() {
   renderOverlay(); renderCtx();
 }
 function cancelDraft() {
-  S.draft = null; S.refDraft = null; S.snap = null;
+  S.draft = null; S.refDraft = null; S.shapeDraft = null; S.snap = null;
   saveDraft();
   renderOverlay(); renderCtx();
 }
@@ -630,6 +644,7 @@ function deleteSel() {
     else if (t === 'jn') M.deleteJunction(sh, o);
     else if (t === 'arrow') sh.arrows.splice(sh.arrows.indexOf(o), 1);
     else if (t === 'text') sh.texts.splice(sh.texts.indexOf(o), 1);
+    else if (t === 'shape') sh.shapes.splice(sh.shapes.indexOf(o), 1);
   });
   S.sel = null;
   render();
@@ -915,6 +930,7 @@ function toolUp(g) {
     if (!S.symbol) { openPanel('lib'); return; }
     placeComp(sn, S.symbol);
   } else if (S.tool === 'arrow') arrowTap(sn);
+  else if (S.tool === 'text' && S.textMode !== 'text') shapeTap(sn);
   else if (S.tool === 'text') {
     const p = sn.p;
     openTextDialog('Ny text', '', (t) => {
@@ -965,6 +981,22 @@ function arrowTap(sn) {
   renderOverlay();
 }
 
+// Form: första trycket = ett hörn, andra trycket = motsatt hörn.
+function shapeTap(sn) {
+  if (!S.shapeDraft) { S.shapeDraft = { p: { ...sn.p } }; renderOverlay(); renderCtx(); return; }
+  const a = S.shapeDraft.p, b = sn.p;
+  if (Math.abs(a.x - b.x) < 5 || Math.abs(a.y - b.y) < 5) { toast('Dra ut formen större'); return; }
+  S.shapeDraft = null;
+  let f;
+  commit((sh) => {
+    if (!sh.shapes) sh.shapes = [];
+    f = { id: M.uid('f'), kind: S.textMode === 'ellipse' ? 'ellipse' : 'rect', x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y), dash: false, fill: false };
+    sh.shapes.push(f);
+  });
+  S.sel = { type: 'shape', id: f.id };
+  render();
+}
+
 function hitFlowArrow(w) {
   const tol = tolW();
   let best = null;
@@ -991,6 +1023,10 @@ function hitTest(w) {
       const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
       if (G.dist(a, b) * S.view.z > 34 && G.dist(w, m) < tol) return { type: 'segment', id: sel.id, i };
     }
+  }
+  if (sel && S.sel.type === 'shape') {
+    const r = R.shapePoints({ ...sel, kind: 'rect' });
+    for (let i = 0; i < 4; i++) if (G.dist(w, r[i]) < tol) return { type: 'shapeCorner', id: sel.id, i };
   }
   if (sel && S.sel.type === 'arrow' && sel.kind === 'ref') {
     if (G.dist(w, { x: sel.x2, y: sel.y2 }) < tol) return { type: 'refHead', id: sel.id };
@@ -1022,6 +1058,11 @@ function hitTest(w) {
     }
   }
   if (best) return best.h;
+  // Former: träffas på kanten (eller inuti om de har vit fyllning, se längre ned).
+  for (const f of byZDesc(sh.shapes || [])) {
+    const pts = R.shapePoints(f);
+    if (G.nearestOnPolyline(w, pts.concat([pts[0]])).d < tol * 0.8) return { type: 'shape', id: f.id };
+  }
   for (const t of sh.texts) {
     const tw = R.textWidth(t.text, t.size || 12);
     if (w.x > t.x - 6 && w.x < t.x + tw + 6 && Math.abs(w.y - t.y) < (t.size || 12) * 0.7 + 6) return { type: 'text', id: t.id };
@@ -1041,7 +1082,14 @@ function hitTest(w) {
     const r = G.nearestOnPolyline(w, l.pts);
     if (r.d < tol && (!best || r.d < best.d)) best = { h: { type: 'line', id: l.id, at: { seg: r.seg, q: r.q } }, d: r.d };
   }
-  return best ? best.h : null;
+  if (best) return best.h;
+  // Vitfylld form: träffas även inuti.
+  for (const f of byZDesc(sh.shapes || [])) {
+    if (!f.fill) continue;
+    const x0 = Math.min(f.x1, f.x2), x1 = Math.max(f.x1, f.x2), y0 = Math.min(f.y1, f.y2), y1 = Math.max(f.y1, f.y2);
+    if (w.x > x0 && w.x < x1 && w.y > y0 && w.y < y1) return { type: 'shape', id: f.id };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------- markera/flytta
@@ -1053,12 +1101,13 @@ function selectMove(g) {
     if (!h) { g.drag = { kind: 'pan' }; }
     else {
       g.drag = { kind: h.type, before: snapshot(), h };
-      if (['comp', 'label', 'jn', 'text', 'arrow', 'refText'].includes(h.type)) S.sel = { type: h.type === 'label' ? 'comp' : h.type === 'refText' ? 'arrow' : h.type, id: h.id };
+      if (['comp', 'label', 'jn', 'text', 'arrow', 'refText', 'shape', 'shapeCorner'].includes(h.type)) S.sel = { type: h.type === 'label' ? 'comp' : h.type === 'refText' ? 'arrow' : h.type === 'shapeCorner' ? 'shape' : h.type, id: h.id };
       if (h.type === 'line') S.sel = { type: 'line', id: h.id, at: h.at };
       const o = findSel(S.sel);
       if (h.type === 'comp' || h.type === 'jn' || h.type === 'text') g.drag.off = { x: o.x - g.w0.x, y: o.y - g.w0.y };
       if (h.type === 'label') { const lp = M.labelPos(S.project, o); g.drag.off = { x: lp.dx - g.w0.x, y: lp.dy - g.w0.y }; }
       if (h.type === 'refText') g.drag.l0 = o.lbl ? { ...o.lbl } : { dx: 0, dy: 0 };
+      if (h.type === 'shape' || h.type === 'shapeCorner') g.drag.f0 = { ...o };
       if (h.type === 'arrow' && o.kind === 'ref') g.drag.a0 = { ...o };
       if (h.type === 'line') {
         // Dra hela ledningen: flytta segmentet närmast fingret
@@ -1087,6 +1136,14 @@ function selectMove(g) {
     const gs = d.kind === 'text' ? M.GRID / 2 : M.GRID;
     o.x = G.snap(w.x + d.off.x, gs);
     o.y = G.snap(w.y + d.off.y, gs);
+  } else if (d.kind === 'shape') {
+    const dx = G.snap(w.x - g.w0.x, 5), dy = G.snap(w.y - g.w0.y, 5);
+    Object.assign(o, { x1: d.f0.x1 + dx, y1: d.f0.y1 + dy, x2: d.f0.x2 + dx, y2: d.f0.y2 + dy });
+  } else if (d.kind === 'shapeCorner') {
+    // Hörn 0..3 = uppe vänster, uppe höger, nere höger, nere vänster (av den normaliserade rutan)
+    const x0 = Math.min(d.f0.x1, d.f0.x2), x1 = Math.max(d.f0.x1, d.f0.x2), y0 = Math.min(d.f0.y1, d.f0.y2), y1 = Math.max(d.f0.y1, d.f0.y2);
+    const px = G.snap(w.x, 5), py = G.snap(w.y, 5), i = d.h.i;
+    Object.assign(o, { x1: i === 0 || i === 3 ? px : x0, x2: i === 1 || i === 2 ? px : x1, y1: i === 0 || i === 1 ? py : y0, y2: i === 2 || i === 3 ? py : y1 });
   } else if (d.kind === 'label') {
     o.lbl = { dx: G.r2(w.x + d.off.x), dy: G.r2(w.y + d.off.y) };
   } else if (d.kind === 'arrow') {
@@ -1162,7 +1219,7 @@ function selectUp(g) {
   const prev = S.sel;
   if (h.type === 'label') { S.sel = { type: 'comp', id: h.id }; render(); openRename(M.getComp(sheet(), h.id), false); return; }
   if (h.type === 'refText') { S.sel = { type: 'arrow', id: h.id }; render(); editRefText(); return; }
-  if (['end', 'segment', 'refHead', 'refTail'].includes(h.type)) return;
+  if (['end', 'segment', 'refHead', 'refTail', 'shapeCorner'].includes(h.type)) return;
   const same = prev && prev.type === h.type && prev.id === h.id;
   S.sel = { type: h.type, id: h.id, at: h.at };
   S.ctxSub = null;
@@ -1199,7 +1256,7 @@ const ICON = {
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-4"/>',
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h4"/>'
 };
-const TOOLS = [['select', 'Markera'], ['line', 'Ledning'], ['comp', 'Komponent'], ['arrow', 'Pil'], ['text', 'Text']];
+const TOOLS = [['select', 'Markera'], ['line', 'Ledning'], ['comp', 'Komponent'], ['arrow', 'Pil'], ['text', 'Text/Form']];
 el.tools.innerHTML =
   TOOLS.map(([id, n]) => `<button type="button" class="tool" data-tool="${id}"><svg viewBox="0 0 24 24">${ICON[id]}</svg><span>${n}</span></button>`).join('') +
   `<span class="sep"></span>` +
@@ -1217,7 +1274,7 @@ el.tools.addEventListener('click', (e) => {
 });
 
 function setTool(t) {
-  if (S.tool !== t) { S.draft = null; S.refDraft = null; saveDraft(); }
+  if (S.tool !== t) { S.draft = null; S.refDraft = null; S.shapeDraft = null; saveDraft(); }
   S.tool = t;
   S.snap = null; S.ghost = null; S.ctxSub = null;
   if (t !== 'select') S.sel = null;
@@ -1249,6 +1306,8 @@ function renderCtx() {
   } else if (S.tool === 'arrow') {
     rows.push(chip('Flödespil', 'arrowMode', { val: 'flow', on: S.arrowMode === 'flow' }) + chip('Hänvisningspil', 'arrowMode', { val: 'ref', on: S.arrowMode === 'ref' }) + (S.refDraft ? chip('Avbryt', 'cancelDraft', { danger: true }) : ''));
     if (S.arrowMode === 'flow') rows.push(chip('▶ Triangel', 'flowStyle', { val: 'fill', on: S.flowStyle !== 'chevron' }) + chip('› Vinkel', 'flowStyle', { val: 'chevron', on: S.flowStyle === 'chevron' }));
+  } else if (S.tool === 'text') {
+    rows.push(chip('Text', 'textMode', { val: 'text', on: S.textMode === 'text' }) + chip('▭ Rektangel', 'textMode', { val: 'rect', on: S.textMode === 'rect' }) + chip('◯ Cirkel/ellips', 'textMode', { val: 'ellipse', on: S.textMode === 'ellipse' }) + (S.shapeDraft ? chip('Avbryt', 'cancelDraft', { danger: true }) : ''));
   } else if (S.tool === 'select' && S.sel) {
     const o = findSel(S.sel);
     if (o) {
@@ -1262,6 +1321,7 @@ function renderCtx() {
         }
       } else if (t === 'jn') rows.push('<span class="ctxinfo">Förgrening</span>' + chip('Radera', 'del', { danger: true }));
       else if (t === 'arrow') rows.push(o.kind === 'flow' ? chip('Vänd', 'flip', { primary: true }) + chip(o.style === 'chevron' ? '▶ Triangel' : '› Vinkel', 'toggleStyle') + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back') : chip('Ändra text', 'editRef', { primary: true }) + chip('Text ⇄', 'textSide') + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back'));
+      else if (t === 'shape') rows.push(chip('Streckad', 'shapeDash', { on: !!o.dash }) + chip('Vit fyllning', 'shapeFill', { on: !!o.fill }) + chip('Överst', 'front') + chip('Underst', 'back') + chip('Radera', 'del', { danger: true }));
       else if (t === 'text') rows.push(chip('Ändra text', 'editText', { primary: true }) + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back'));
     }
   }
@@ -1313,12 +1373,15 @@ el.ctx.addEventListener('click', (e) => {
     case 'front': case 'back': {
       // Lägg överst/underst: alla objekt har z = 0 tills du flyttar något.
       const sh2 = sheet();
-      const all = [...sh2.lines, ...sh2.comps, ...sh2.arrows, ...sh2.texts];
+      const all = [...sh2.lines, ...sh2.comps, ...sh2.arrows, ...sh2.texts, ...(sh2.shapes || [])];
       const zs = all.map((x) => x.z || 0);
       commit(() => { sel.z = b.dataset.act === 'front' ? Math.max(...zs) + 1 : Math.min(...zs) - 1; });
       toast(b.dataset.act === 'front' ? 'Lagd överst' : 'Lagd underst');
       return;
     }
+    case 'textMode': S.textMode = v; S.shapeDraft = null; break;
+    case 'shapeDash': commit(() => { sel.dash = !sel.dash; }); return;
+    case 'shapeFill': commit(() => { sel.fill = !sel.fill; }); return;
     case 'textSide': commit(() => { sel.textAt = sel.textAt === 'tail' ? 'head' : 'tail'; sel.lbl = null; }); return;
     case 'editText': editText(); return;
   }
