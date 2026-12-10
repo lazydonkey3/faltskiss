@@ -23,7 +23,7 @@ function drawLine(out, l, halos) {
   const st = lineStyle(l);
   for (const h of halos) out.push(h);
   if (l.kind === 'duct') {
-    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, join: 'miter', cap: 'butt' });
+    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, join: 'round', cap: 'butt' });
   } else {
     out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, dash: st.dash, join: 'round', cap: l.kind === 'pipe' ? 'butt' : 'round' });
   }
