@@ -755,7 +755,8 @@ el.cv.addEventListener('wheel', (e) => {
 }, { passive: false });
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('gesturechange', (e) => e.preventDefault());
-el.stage.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+// Stoppa sidans egen scroll/zoom på ritytan – men låt verktygsraden och knapparna scrollas med fingret.
+el.stage.addEventListener('touchmove', (e) => { if (!e.target.closest('#ctx, #zoom')) e.preventDefault(); }, { passive: false });
 // iOS: tangentbordet får bara öppnas inifrån en användarhändelse.
 el.cv.addEventListener('touchend', () => {
   if (dlgState && dlgState.focusTarget && document.activeElement !== dlgState.focusTarget) dlgState.focusTarget.focus();
@@ -1227,7 +1228,10 @@ function renderCtx() {
       rows.push(chip('Avbryt', 'cancelDraft', { danger: true }) + chip('↶ Punkt', 'draftBack') + `<span class="ctxinfo"><i style="background:${m.color}"></i>${R.esc(m.name)}</span>` + chip('Klar', 'finishDraft', { primary: true }));
     } else {
       rows.push(['pipe', 'duct', 'signal'].map((k) => chip(M.KINDS[k].name, 'kind', { val: k, on: S.kind === k })).join('') + chip(S.ortho ? '90°' : 'Fri', 'ortho', { on: S.ortho }));
-      rows.push(M.MEDIA[S.kind].map((m) => chip(m.name, 'medium', { val: m.id, on: S.media[S.kind] === m.id, dot: m.color })).join(''));
+      const cur = M.mediumOf(S.kind, S.media[S.kind]);
+      if (S.ctxSub === 'pickMedium')
+        rows.push({ wrap: true, html: M.MEDIA[S.kind].map((m) => chip(m.name, 'medium', { val: m.id, on: cur.id === m.id, dot: m.color })).join('') });
+      else rows.push(chip(R.esc(cur.name) + ' ▾', 'pickMedium', { dot: cur.color }));
     }
   } else if (S.tool === 'comp') {
     const def = S.symbol && M.sym(S.symbol, S.project);
@@ -1241,7 +1245,7 @@ function renderCtx() {
       const t = S.sel.type;
       if (t === 'comp') rows.push(chip('Byt namn', 'rename', { primary: true }) + chip('Rotera', 'rotate') + chip('Kopiera', 'dup') + chip('Radera', 'del', { danger: true }) + chip('Info', 'props'));
       else if (t === 'line') {
-        if (S.ctxSub === 'medium') rows.push((o.kind === 'imp' ? [] : M.MEDIA[o.kind]).map((m) => chip(m.name, 'setMedium', { val: m.id, on: o.medium === m.id, dot: m.color })).join('') + chip('Tillbaka', 'ctxBack'));
+        if (S.ctxSub === 'medium') rows.push({ wrap: true, html: (o.kind === 'imp' ? [] : M.MEDIA[o.kind]).map((m) => chip(m.name, 'setMedium', { val: m.id, on: o.medium === m.id, dot: m.color })).join('') + chip('Tillbaka', 'ctxBack') });
         else {
           const m = M.mediumOf(o.kind, o.medium);
           rows.push(chip('Infoga komponent', 'insertComp', { primary: true }) + chip('Flödespil', 'addFlow') + (o.kind !== 'imp' ? chip(m.name, 'mediumMenu', { dot: m.color }) : '') + chip('Radera', 'del', { danger: true }));
@@ -1251,7 +1255,7 @@ function renderCtx() {
       else if (t === 'text') rows.push(chip('Ändra text', 'editText', { primary: true }) + chip('Radera', 'del', { danger: true }));
     }
   }
-  el.ctx.innerHTML = rows.map((r) => `<div class="ctxrow">${r}</div>`).join('');
+  el.ctx.innerHTML = rows.map((r) => (typeof r === 'string' ? `<div class="ctxrow">${r}</div>` : `<div class="ctxrow${r.wrap ? ' wrap' : ''}">${r.html}</div>`)).join('');
   el.ctx.hidden = !rows.length;
 }
 
@@ -1262,7 +1266,8 @@ el.ctx.addEventListener('click', (e) => {
   const sel = findSel(S.sel);
   switch (b.dataset.act) {
     case 'kind': S.kind = v; Store.setPref('kind', v); break;
-    case 'medium': S.media[S.kind] = v; Store.setPref('media', S.media); break;
+    case 'medium': S.media[S.kind] = v; Store.setPref('media', S.media); S.ctxSub = null; break;
+    case 'pickMedium': S.ctxSub = S.ctxSub === 'pickMedium' ? null : 'pickMedium'; break;
     case 'ortho': S.ortho = !S.ortho; Store.setPref('ortho', S.ortho); break;
     case 'cancelDraft': cancelDraft(); break;
     case 'draftBack': draftBack(); break;
