@@ -81,9 +81,23 @@ function prepSymbol(s) {
     else if (k === 'r') pts.push({ x: d[1], y: d[2] }, { x: d[1] + d[3], y: d[2] + d[4] });
     else if (k === 't') pts.push({ x: d[1] - 4, y: d[2] - 4 }, { x: d[1] + 4, y: d[2] + 4 });
   }
+  const drawBB = pts.length ? bboxOf(pts) : { x0: -10, y0: -10, x1: 10, y1: 10 };
   for (const p of s.ports || []) pts.push(p);
   const bb = pts.length ? bboxOf(pts) : { x0: -10, y0: -10, x1: 10, y1: 10 };
-  return { ...s, ports: s.ports || [], draw: s.draw || [], bb, label: s.label || [0, bb.y0 - 9] };
+  return { ...s, ports: s.ports || [], draw: s.draw || [], bb, label: fitLabel(s.label, drawBB) };
+}
+
+// Beteckningen får aldrig ligga ovanpå symbolen: krockar standardläget med ritningen
+// centreras den ovanför symbolen med samma luft som för givarna.
+function fitLabel(label, bb) {
+  const above = [0, Math.round((bb.y0 - 7.5) * 10) / 10];
+  if (!label) return above;
+  const [lx, ly] = label;
+  const w = 52; // typisk beteckning, t.ex. "LB01-GT01"
+  const anchor = Math.abs(lx) > Math.abs(ly) * 1.2 ? (lx > 0 ? 'start' : 'end') : 'middle';
+  const x0 = anchor === 'middle' ? lx - w / 2 : anchor === 'end' ? lx - w : lx;
+  const hit = x0 < bb.x1 && x0 + w > bb.x0 && ly - 3.7 < bb.y1 + 0.5 && ly + 3.7 > bb.y0 - 2.5;
+  return hit ? above : label;
 }
 
 export function loadSymbols() {

@@ -93,7 +93,8 @@
     id: 'pump', name: 'Pump', cat: 'ror', prefix: 'P', keywords: ['cirkulationspump', 'cp', 'p'],
     inline: ['in', 'ut'], label: [0, -20],
     ports: pipeIO(12).concat([sig(0, -12, 270)]),
-    draw: [['c', 0, 0, 12, 0], ['pg', [-6, -10.4, 12, 0, -6, 10.4], 0]]
+    // Pump: ring med liten triangel – spetsen mot ringen, basen i mitten (skiljer den från fläkten).
+    draw: [['c', 0, 0, 12, 0], ['pg', [0, -6.4, 12, 0, 0, 6.4], 0]]
   });
   S.push({
     id: 'fo', name: 'Frekvensomformare', cat: 'ror', prefix: 'FO', keywords: ['fo', 'varvtalsstyrning', 'vfd', 'frekvensomriktare'],

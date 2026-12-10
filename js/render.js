@@ -117,7 +117,8 @@ export function arrowPrims(out, sh, a) {
       out.push({ t: 'pl', pts, stroke: color, w: l.kind === 'duct' ? 3 : 2.4, cap: 'round', join: 'miter' });
       return;
     }
-    out.push({ t: 'pl', pts: [tip, b1, b2], closed: true, fill: INK, stroke: INK, w: 1, join: 'miter', ref: { type: 'arrow', id: a.id } });
+    const fc = lineStyle(l).color; // flödespilen i ledningens färg
+    out.push({ t: 'pl', pts: [tip, b1, b2], closed: true, fill: fc, stroke: fc, w: 1, join: 'miter', ref: { type: 'arrow', id: a.id } });
   } else {
     const dx = a.x2 - a.x1, dy = a.y2 - a.y1, L = Math.hypot(dx, dy) || 1;
     const ux = dx / L, uy = dy / L;
@@ -177,14 +178,8 @@ export function buildDisplay(project, sh, opt = {}) {
         if (Math.hypot(p.x - q.x, p.y - q.y) < 1) continue;
         out.push({ t: 'c', x: p.x, y: p.y, r: 3.2, stroke: INK, w: 1.2, fill: '#ffffff' });
       }
-  // Förgreningar
-  for (const j of sh.junctions) {
-    const att = attachments(sh, (r) => r.k === 'jn' && r.j === j.id);
-    const l = att[0] && att[0].line;
-    const st = l ? lineStyle(l) : { color: INK, w: 2.6 };
-    const r = l && l.kind === 'duct' ? 6.5 : l && l.kind !== 'pipe' ? 3 : 4.6;
-    out.push({ t: 'c', x: j.x, y: j.y, r, stroke: st.color, w: 1, fill: l && l.kind === 'duct' ? INK : st.color });
-  }
+  // Förgreningar ritas inte med punkt (som i driftkort). De finns kvar i ritningsdatan, och en
+  // korsning utan förbindelse syns ändå tydligt genom att den undre ledningen bryts.
   for (const c of sh.comps) compPrims(out, project, c, opt);
   for (const a of sh.arrows) arrowPrims(out, sh, a);
   for (const t of sh.texts) out.push({ t: 'tx', x: t.x, y: t.y, text: t.text, s: t.size || 12, anchor: 'start', fill: INK, bold: false, halo: true });

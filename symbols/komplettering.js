@@ -23,7 +23,7 @@
     return ['pg', p.map(function (v, i) { return v + (i % 2 ? dy : dx); }), 1];
   }
   function pumpAt(x, y, r) {
-    return [['c', x, y, r, 0], ['pg', [x - r / 2, y - r * 0.866, x + r, y, x - r / 2, y + r * 0.866], 0]];
+    return [['c', x, y, r, 0], ['pg', [x, y - r * 0.53, x + r, y, x, y + r * 0.53], 0]];
   }
   var CONE = [['pl', [-7, -11, 0, 0, 7, -11]], ['a', 0, -11, 7, 180, 360]];
   function cone(dx, dy) {
