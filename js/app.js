@@ -23,8 +23,9 @@ const S = {
   ortho: Store.getPref('ortho', true),
   arrowMode: 'flow',
   flowStyle: Store.getPref('flowStyle', 'fill'),
-  textMode: 'text', // text | rect | ellipse
+  textMode: 'text', // text | rect | ellipse | cloud
   shapeDraft: null,
+  cloudDraft: null,
   symbol: Store.getPref('symbol', null),
   sel: null, // {type, id, at}
   draft: null, // pågående ledning
@@ -214,6 +215,12 @@ function renderOverlay() {
     s += `<path d="M${a.p.x} ${a.p.y}L${p2.x} ${p2.y}" stroke="#111" stroke-width="${px(1.6)}" stroke-dasharray="${px(6)} ${px(4)}"/>`;
     s += `<circle cx="${a.p.x}" cy="${a.p.y}" r="${px(4)}" fill="#111"/>`;
   }
+  if (S.cloudDraft) {
+    const pts = S.cloudDraft.pts.concat(S.snap && (S.pointerDown || S.ptype === 'mouse') ? [S.snap.p] : []);
+    if (pts.length >= 2) s += `<path d="${pathD(R.cloudPoints(pts))}Z" fill="none" stroke="#111" stroke-width="${px(1.4)}" stroke-opacity="0.6"/>`;
+    s += `<path d="${pathD(pts)}Z" fill="none" stroke="${SEL}" stroke-width="${px(1.2)}" stroke-dasharray="${px(5)} ${px(4)}"/>`;
+    S.cloudDraft.pts.forEach((p, i) => { s += `<circle cx="${p.x}" cy="${p.y}" r="${px(i === 0 ? 7 : 4)}" fill="${i === 0 ? 'rgba(10,132,255,0.2)' : '#fff'}" stroke="${SEL}" stroke-width="${px(1.6)}"/>`; });
+  }
   if (S.shapeDraft) {
     const a = S.shapeDraft.p, b = S.snap ? S.snap.p : a;
     const pts = R.shapePoints({ kind: S.textMode, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
@@ -267,7 +274,8 @@ function selOverlay(sh, px) {
       s += handle(tp, 'd');
     }
   } else if (sel.type === 'shape') {
-    const r = R.shapePoints({ ...o, kind: 'rect' });
+    const bx = R.shapeBox(o);
+    const r = [{ x: bx.x0, y: bx.y0 }, { x: bx.x1, y: bx.y0 }, { x: bx.x1, y: bx.y1 }, { x: bx.x0, y: bx.y1 }];
     s += `<path d="${pathD(r)}Z" fill="rgba(10,132,255,0.06)" stroke="${SEL}" stroke-width="${px(1.5)}" stroke-dasharray="${px(5)} ${px(3)}"/>`;
     for (const p of r) s += handle(p);
   } else if (sel.type === 'text') {
@@ -362,7 +370,8 @@ function updatePill() {
   if (!t && S.draft) t = S.draft.pts.length === 1 ? 'Tryck ut hörn eller slutpunkt' : 'Tryck på sista punkten igen eller Klar för att avsluta';
   if (!t && S.refDraft) t = 'Tryck där pilen ska peka';
   if (!t && S.shapeDraft) t = 'Tryck där motsatt hörn ska vara';
-  if (!t && S.tool === 'text' && S.textMode !== 'text' && !S.shapeDraft) t = 'Tryck ut första hörnet';
+  if (!t && S.cloudDraft) t = S.cloudDraft.pts.length < 3 ? 'Tryck ut molnets hörn' : 'Tryck på startpunkten eller Klar för att stänga molnet';
+  if (!t && S.tool === 'text' && S.textMode !== 'text' && !S.shapeDraft && !S.cloudDraft) t = S.textMode === 'cloud' ? 'Tryck ut molnets första hörn' : 'Tryck ut första hörnet';
   el.pill.textContent = t;
   el.pill.hidden = !t;
 }
@@ -459,7 +468,7 @@ function draftBack() {
   renderOverlay(); renderCtx();
 }
 function cancelDraft() {
-  S.draft = null; S.refDraft = null; S.shapeDraft = null; S.snap = null;
+  S.draft = null; S.refDraft = null; S.shapeDraft = null; S.cloudDraft = null; S.snap = null;
   saveDraft();
   renderOverlay(); renderCtx();
 }
@@ -930,6 +939,7 @@ function toolUp(g) {
     if (!S.symbol) { openPanel('lib'); return; }
     placeComp(sn, S.symbol);
   } else if (S.tool === 'arrow') arrowTap(sn);
+  else if (S.tool === 'text' && S.textMode === 'cloud') cloudTap(sn);
   else if (S.tool === 'text' && S.textMode !== 'text') shapeTap(sn);
   else if (S.tool === 'text') {
     const p = sn.p;
@@ -981,6 +991,30 @@ function arrowTap(sn) {
   renderOverlay();
 }
 
+// Moln: tryck ut hörnpunkter; det stängs alltid mot startpunkten.
+function cloudTap(sn) {
+  const p = { x: G.snap(sn.p.x, 5), y: G.snap(sn.p.y, 5) };
+  if (!S.cloudDraft) { S.cloudDraft = { pts: [p] }; renderOverlay(); renderCtx(); return; }
+  const pts = S.cloudDraft.pts;
+  if (pts.length >= 3 && G.dist(p, pts[0]) < Math.max(tolW(), 8)) { finishCloud(); return; }
+  if (G.dist(p, pts[pts.length - 1]) < 4) return;
+  pts.push(p);
+  renderOverlay(); renderCtx();
+}
+function finishCloud() {
+  const d = S.cloudDraft;
+  if (!d || d.pts.length < 3) { toast('Ett moln behöver minst tre hörn'); return; }
+  S.cloudDraft = null;
+  let f;
+  commit((sh) => {
+    if (!sh.shapes) sh.shapes = [];
+    f = { id: M.uid('f'), kind: 'cloud', pts: d.pts.map((p) => ({ ...p })), dash: false, fill: false };
+    sh.shapes.push(f);
+  });
+  S.sel = { type: 'shape', id: f.id };
+  render();
+}
+
 // Form: första trycket = ett hörn, andra trycket = motsatt hörn.
 function shapeTap(sn) {
   if (!S.shapeDraft) { S.shapeDraft = { p: { ...sn.p } }; renderOverlay(); renderCtx(); return; }
@@ -1025,7 +1059,8 @@ function hitTest(w) {
     }
   }
   if (sel && S.sel.type === 'shape') {
-    const r = R.shapePoints({ ...sel, kind: 'rect' });
+    const bx = R.shapeBox(sel);
+    const r = [{ x: bx.x0, y: bx.y0 }, { x: bx.x1, y: bx.y0 }, { x: bx.x1, y: bx.y1 }, { x: bx.x0, y: bx.y1 }];
     for (let i = 0; i < 4; i++) if (G.dist(w, r[i]) < tol) return { type: 'shapeCorner', id: sel.id, i };
   }
   if (sel && S.sel.type === 'arrow' && sel.kind === 'ref') {
@@ -1086,7 +1121,7 @@ function hitTest(w) {
   // Vitfylld form: träffas även inuti.
   for (const f of byZDesc(sh.shapes || [])) {
     if (!f.fill) continue;
-    const x0 = Math.min(f.x1, f.x2), x1 = Math.max(f.x1, f.x2), y0 = Math.min(f.y1, f.y2), y1 = Math.max(f.y1, f.y2);
+    const { x0, x1, y0, y1 } = R.shapeBox(f);
     if (w.x > x0 && w.x < x1 && w.y > y0 && w.y < y1) return { type: 'shape', id: f.id };
   }
   return null;
@@ -1107,7 +1142,7 @@ function selectMove(g) {
       if (h.type === 'comp' || h.type === 'jn' || h.type === 'text') g.drag.off = { x: o.x - g.w0.x, y: o.y - g.w0.y };
       if (h.type === 'label') { const lp = M.labelPos(S.project, o); g.drag.off = { x: lp.dx - g.w0.x, y: lp.dy - g.w0.y }; }
       if (h.type === 'refText') g.drag.l0 = o.lbl ? { ...o.lbl } : { dx: 0, dy: 0 };
-      if (h.type === 'shape' || h.type === 'shapeCorner') g.drag.f0 = { ...o };
+      if (h.type === 'shape' || h.type === 'shapeCorner') g.drag.f0 = JSON.parse(JSON.stringify(o));
       if (h.type === 'arrow' && o.kind === 'ref') g.drag.a0 = { ...o };
       if (h.type === 'line') {
         // Dra hela ledningen: flytta segmentet närmast fingret
@@ -1138,7 +1173,16 @@ function selectMove(g) {
     o.y = G.snap(w.y + d.off.y, gs);
   } else if (d.kind === 'shape') {
     const dx = G.snap(w.x - g.w0.x, 5), dy = G.snap(w.y - g.w0.y, 5);
-    Object.assign(o, { x1: d.f0.x1 + dx, y1: d.f0.y1 + dy, x2: d.f0.x2 + dx, y2: d.f0.y2 + dy });
+    if (o.kind === 'cloud') o.pts = d.f0.pts.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+    else Object.assign(o, { x1: d.f0.x1 + dx, y1: d.f0.y1 + dy, x2: d.f0.x2 + dx, y2: d.f0.y2 + dy });
+  } else if (d.kind === 'shapeCorner' && o.kind === 'cloud') {
+    // Skala molnet från motsatt hörn.
+    const b = R.shapeBox(d.f0), i = d.h.i;
+    const fx = i === 0 || i === 3 ? b.x1 : b.x0, fy = i === 0 || i === 1 ? b.y1 : b.y0;
+    const ox = i === 0 || i === 3 ? b.x0 : b.x1, oy = i === 0 || i === 1 ? b.y0 : b.y1;
+    const px = G.snap(w.x, 5), py = G.snap(w.y, 5);
+    const sx = Math.abs(ox - fx) > 1 ? (px - fx) / (ox - fx) : 1, sy = Math.abs(oy - fy) > 1 ? (py - fy) / (oy - fy) : 1;
+    if (sx > 0.05 && sy > 0.05) o.pts = d.f0.pts.map((p) => ({ x: G.r2(fx + (p.x - fx) * sx), y: G.r2(fy + (p.y - fy) * sy) }));
   } else if (d.kind === 'shapeCorner') {
     // Hörn 0..3 = uppe vänster, uppe höger, nere höger, nere vänster (av den normaliserade rutan)
     const x0 = Math.min(d.f0.x1, d.f0.x2), x1 = Math.max(d.f0.x1, d.f0.x2), y0 = Math.min(d.f0.y1, d.f0.y2), y1 = Math.max(d.f0.y1, d.f0.y2);
@@ -1274,7 +1318,7 @@ el.tools.addEventListener('click', (e) => {
 });
 
 function setTool(t) {
-  if (S.tool !== t) { S.draft = null; S.refDraft = null; S.shapeDraft = null; saveDraft(); }
+  if (S.tool !== t) { S.draft = null; S.refDraft = null; S.shapeDraft = null; S.cloudDraft = null; saveDraft(); }
   S.tool = t;
   S.snap = null; S.ghost = null; S.ctxSub = null;
   if (t !== 'select') S.sel = null;
@@ -1307,7 +1351,8 @@ function renderCtx() {
     rows.push(chip('Flödespil', 'arrowMode', { val: 'flow', on: S.arrowMode === 'flow' }) + chip('Hänvisningspil', 'arrowMode', { val: 'ref', on: S.arrowMode === 'ref' }) + (S.refDraft ? chip('Avbryt', 'cancelDraft', { danger: true }) : ''));
     if (S.arrowMode === 'flow') rows.push(chip('▶ Triangel', 'flowStyle', { val: 'fill', on: S.flowStyle !== 'chevron' }) + chip('› Vinkel', 'flowStyle', { val: 'chevron', on: S.flowStyle === 'chevron' }));
   } else if (S.tool === 'text') {
-    rows.push(chip('Text', 'textMode', { val: 'text', on: S.textMode === 'text' }) + chip('▭ Rektangel', 'textMode', { val: 'rect', on: S.textMode === 'rect' }) + chip('◯ Cirkel/ellips', 'textMode', { val: 'ellipse', on: S.textMode === 'ellipse' }) + (S.shapeDraft ? chip('Avbryt', 'cancelDraft', { danger: true }) : ''));
+    rows.push(chip('Text', 'textMode', { val: 'text', on: S.textMode === 'text' }) + chip('▭ Rektangel', 'textMode', { val: 'rect', on: S.textMode === 'rect' }) + chip('◯ Cirkel/ellips', 'textMode', { val: 'ellipse', on: S.textMode === 'ellipse' }) + chip('☁ Moln', 'textMode', { val: 'cloud', on: S.textMode === 'cloud' }) + (S.shapeDraft ? chip('Avbryt', 'cancelDraft', { danger: true }) : ''));
+    if (S.cloudDraft) rows.push(chip('Avbryt', 'cancelDraft', { danger: true }) + chip('↶ Punkt', 'cloudBack') + chip('Klar', 'cloudDone', { primary: true }));
   } else if (S.tool === 'select' && S.sel) {
     const o = findSel(S.sel);
     if (o) {
@@ -1379,7 +1424,9 @@ el.ctx.addEventListener('click', (e) => {
       toast(b.dataset.act === 'front' ? 'Lagd överst' : 'Lagd underst');
       return;
     }
-    case 'textMode': S.textMode = v; S.shapeDraft = null; break;
+    case 'textMode': S.textMode = v; S.shapeDraft = null; S.cloudDraft = null; break;
+    case 'cloudBack': if (S.cloudDraft) { S.cloudDraft.pts.pop(); if (!S.cloudDraft.pts.length) S.cloudDraft = null; } break;
+    case 'cloudDone': finishCloud(); return;
     case 'shapeDash': commit(() => { sel.dash = !sel.dash; }); return;
     case 'shapeFill': commit(() => { sel.fill = !sel.fill; }); return;
     case 'textSide': commit(() => { sel.textAt = sel.textAt === 'tail' ? 'head' : 'tail'; sel.lbl = null; }); return;

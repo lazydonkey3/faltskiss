@@ -197,7 +197,42 @@ export function buildDisplay(project, sh, opt = {}) {
   return out;
 }
 
+// Formens omslutande ruta (rektangel/ellips via två hörn, moln via sina punkter).
+export function shapeBox(f) {
+  if (f.kind === 'cloud') {
+    const xs = f.pts.map((p) => p.x), ys = f.pts.map((p) => p.y);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  }
+  return { x0: Math.min(f.x1, f.x2), y0: Math.min(f.y1, f.y2), x1: Math.max(f.x1, f.x2), y1: Math.max(f.y1, f.y2) };
+}
+
+// Revideringsmoln: varje kant delas i bågar som alltid buktar utåt från molnet.
+export function cloudPoints(pts) {
+  if (!pts || pts.length < 2) return pts || [];
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a.x * b.y - b.x * a.y; }
+  const sgn = area >= 0 ? 1 : -1;
+  const out = [];
+  const R = 14; // ungefärlig bågbredd
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+    if (L < 0.5) continue;
+    const ux = dx / L, uy = dy / L, nx = sgn * uy, ny = -sgn * ux;
+    const n = Math.max(1, Math.round(L / R)), c = L / n, r = c / 2;
+    for (let k = 0; k < n; k++) {
+      const cx = a.x + ux * (k + 0.5) * c, cy = a.y + uy * (k + 0.5) * c;
+      for (let j = k === 0 && i === 0 ? 0 : 1; j <= 8; j++) {
+        const t = (j / 8) * Math.PI;
+        out.push({ x: cx - ux * Math.cos(t) * r + nx * Math.sin(t) * r * 0.75, y: cy - uy * Math.cos(t) * r + ny * Math.sin(t) * r * 0.75 });
+      }
+    }
+  }
+  return out;
+}
+
 export function shapePoints(f) {
+  if (f.kind === 'cloud') return f.pts.map((p) => ({ ...p }));
   const x0 = Math.min(f.x1, f.x2), x1 = Math.max(f.x1, f.x2), y0 = Math.min(f.y1, f.y2), y1 = Math.max(f.y1, f.y2);
   if (f.kind !== 'ellipse') return [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = (x1 - x0) / 2, ry = (y1 - y0) / 2, out = [];
@@ -205,7 +240,7 @@ export function shapePoints(f) {
   return out;
 }
 export function shapePrims(f) {
-  return [{ t: 'pl', pts: shapePoints(f), closed: true, stroke: INK, w: 1.4, dash: f.dash ? [6, 4] : null, fill: f.fill ? '#ffffff' : null, join: f.kind === 'ellipse' ? 'round' : 'miter' }];
+  return [{ t: 'pl', pts: f.kind === 'cloud' ? cloudPoints(f.pts) : shapePoints(f), closed: true, stroke: INK, w: 1.4, dash: f.dash ? [6, 4] : null, fill: f.fill ? '#ffffff' : null, join: f.kind === 'rect' ? 'miter' : 'round' }];
 }
 
 // ------------------------------------------------------------------ SVG
