@@ -67,7 +67,7 @@ export function composePage(project, sheet, size = 'A4', opts = {}) {
   // Medier med samma färg slås ihop, t.ex. "Värme sek. framledning/retur".
   const used = [];
   for (const l of sheet.lines) {
-    if (l.kind === 'imp') continue;
+    if (l.kind === 'imp' || l.kind === 'line') continue;
     const m = mediumOf(l.kind, l.medium);
     const key = l.kind + ':' + m.color.toLowerCase();
     const u = used.find((x) => x.key === key);

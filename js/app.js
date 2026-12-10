@@ -329,7 +329,7 @@ function snapText(sn) {
     if (sn.kind === 'port') return 'Ansluter till ' + sn.label;
     if (sn.kind === 'jn') return 'Ansluter till befintlig förgrening';
     if (sn.kind === 'end') return sn.label;
-    if (sn.kind === 'line') return (sn.lkind === kind ? 'Ny förgrening på ' : 'Mätuttag på ') + sn.label;
+    if (sn.kind === 'line') return (sn.lkind === kind ? (kind === 'line' ? 'Ansluter till linje' : 'Ny förgrening på ' + sn.label) : kind === 'line' ? 'Linje vid ' + sn.label : 'Mätuttag på ' + sn.label);
   }
   if (S.tool === 'comp') {
     const def = S.symbol && M.sym(S.symbol, S.project);
@@ -390,8 +390,13 @@ function draftPreview(d, sn) {
 }
 
 function startKindFor(sn) {
-  let kind = S.kind, medium = S.media[S.kind];
+  let kind = S.kind, medium = S.media[S.kind] || M.MEDIA[S.kind][0].id;
   const sh = sheet();
+  // Svarta linjer är fristående: de tar aldrig över rör-/kanaltyp från portar eller ledningsändar.
+  if (S.kind === 'line') {
+    if (sn.kind === 'end') { const l = M.getLine(sh, sn.l); if (l && l.kind === 'line') medium = l.medium; }
+    return { kind, medium };
+  }
   if (sn.kind === 'port') {
     if (sn.ptype === 'tap') { kind = 'imp'; medium = 'imp'; }
     else if (sn.ptype === 'signal') { kind = 'signal'; medium = S.media.signal; }
@@ -971,6 +976,11 @@ function hitFlowArrow(w) {
 }
 
 // ---------------------------------------------------------------- träffytor
+// Komponenter som ligger överst träffas först.
+function byZDesc(arr) {
+  return arr.map((o, i) => ({ o, i })).sort((p, q) => (q.o.z || 0) - (p.o.z || 0) || q.i - p.i).map((x) => x.o);
+}
+
 function hitTest(w) {
   const sh = sheet(), tol = tolW();
   const sel = S.sel && findSel(S.sel);
@@ -987,7 +997,7 @@ function hitTest(w) {
     if (G.dist(w, { x: sel.x1, y: sel.y1 }) < tol) return { type: 'refTail', id: sel.id };
   }
   // Beteckningar
-  for (const c of sh.comps.slice().reverse()) {
+  for (const c of byZDesc(sh.comps)) {
     const lp = M.labelPos(S.project, c);
     const txt = c.tag || 'XX?';
     const tw = R.textWidth(txt, 10.5, true);
@@ -1017,7 +1027,7 @@ function hitTest(w) {
     if (w.x > t.x - 6 && w.x < t.x + tw + 6 && Math.abs(w.y - t.y) < (t.size || 12) * 0.7 + 6) return { type: 'text', id: t.id };
   }
   // Komponenter
-  for (const c of sh.comps.slice().reverse()) {
+  for (const c of byZDesc(sh.comps)) {
     const b = M.compBBox(S.project, c);
     const pad = tol * 0.35;
     if (w.x > b.x0 - pad && w.x < b.x1 + pad && w.y > b.y0 - pad && w.y < b.y1 + pad) {
@@ -1227,7 +1237,7 @@ function renderCtx() {
       const m = M.mediumOf(S.draft.kind, S.draft.medium);
       rows.push(chip('Avbryt', 'cancelDraft', { danger: true }) + chip('↶ Punkt', 'draftBack') + `<span class="ctxinfo"><i style="background:${m.color}"></i>${R.esc(m.name)}</span>` + chip('Klar', 'finishDraft', { primary: true }));
     } else {
-      rows.push(['pipe', 'duct', 'signal'].map((k) => chip(M.KINDS[k].name, 'kind', { val: k, on: S.kind === k })).join('') + chip(S.ortho ? '90°' : 'Fri', 'ortho', { on: S.ortho }));
+      rows.push(['pipe', 'duct', 'signal', 'line'].map((k) => chip(M.KINDS[k].name, 'kind', { val: k, on: S.kind === k })).join('') + chip(S.ortho ? '90°' : 'Fri', 'ortho', { on: S.ortho }));
       const cur = M.mediumOf(S.kind, S.media[S.kind]);
       if (S.ctxSub === 'pickMedium')
         rows.push({ wrap: true, html: M.MEDIA[S.kind].map((m) => chip(m.name, 'medium', { val: m.id, on: cur.id === m.id, dot: m.color })).join('') });
@@ -1243,16 +1253,16 @@ function renderCtx() {
     const o = findSel(S.sel);
     if (o) {
       const t = S.sel.type;
-      if (t === 'comp') rows.push(chip('Byt namn', 'rename', { primary: true }) + chip('Rotera', 'rotate') + chip('Kopiera', 'dup') + chip('Radera', 'del', { danger: true }) + chip('Info', 'props'));
+      if (t === 'comp') rows.push(chip('Byt namn', 'rename', { primary: true }) + chip('Rotera', 'rotate') + chip('Kopiera', 'dup') + chip('Radera', 'del', { danger: true }) + chip('Info', 'props') + chip('Överst', 'front') + chip('Underst', 'back'));
       else if (t === 'line') {
         if (S.ctxSub === 'medium') rows.push({ wrap: true, html: (o.kind === 'imp' ? [] : M.MEDIA[o.kind]).map((m) => chip(m.name, 'setMedium', { val: m.id, on: o.medium === m.id, dot: m.color })).join('') + chip('Tillbaka', 'ctxBack') });
         else {
           const m = M.mediumOf(o.kind, o.medium);
-          rows.push(chip('Infoga komponent', 'insertComp', { primary: true }) + chip('Flödespil', 'addFlow') + (o.kind !== 'imp' ? chip(m.name, 'mediumMenu', { dot: m.color }) : '') + chip('Radera', 'del', { danger: true }));
+          rows.push(chip('Infoga komponent', 'insertComp', { primary: true }) + chip('Flödespil', 'addFlow') + (o.kind !== 'imp' ? chip(m.name, 'mediumMenu', { dot: m.color }) : '') + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back'));
         }
       } else if (t === 'jn') rows.push('<span class="ctxinfo">Förgrening</span>' + chip('Radera', 'del', { danger: true }));
-      else if (t === 'arrow') rows.push(o.kind === 'flow' ? chip('Vänd', 'flip', { primary: true }) + chip(o.style === 'chevron' ? '▶ Triangel' : '› Vinkel', 'toggleStyle') + chip('Radera', 'del', { danger: true }) : chip('Ändra text', 'editRef', { primary: true }) + chip('Text ⇄', 'textSide') + chip('Radera', 'del', { danger: true }));
-      else if (t === 'text') rows.push(chip('Ändra text', 'editText', { primary: true }) + chip('Radera', 'del', { danger: true }));
+      else if (t === 'arrow') rows.push(o.kind === 'flow' ? chip('Vänd', 'flip', { primary: true }) + chip(o.style === 'chevron' ? '▶ Triangel' : '› Vinkel', 'toggleStyle') + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back') : chip('Ändra text', 'editRef', { primary: true }) + chip('Text ⇄', 'textSide') + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back'));
+      else if (t === 'text') rows.push(chip('Ändra text', 'editText', { primary: true }) + chip('Radera', 'del', { danger: true }) + chip('Överst', 'front') + chip('Underst', 'back'));
     }
   }
   el.ctx.innerHTML = rows.map((r) => (typeof r === 'string' ? `<div class="ctxrow">${r}</div>` : `<div class="ctxrow${r.wrap ? ' wrap' : ''}">${r.html}</div>`)).join('');
@@ -1300,6 +1310,15 @@ el.ctx.addEventListener('click', (e) => {
     case 'setMedium': commit(() => { sel.medium = v; }); S.ctxSub = null; break;
     case 'flip': commit(() => { sel.rev = !sel.rev; }); return;
     case 'editRef': editRefText(); return;
+    case 'front': case 'back': {
+      // Lägg överst/underst: alla objekt har z = 0 tills du flyttar något.
+      const sh2 = sheet();
+      const all = [...sh2.lines, ...sh2.comps, ...sh2.arrows, ...sh2.texts];
+      const zs = all.map((x) => x.z || 0);
+      commit(() => { sel.z = b.dataset.act === 'front' ? Math.max(...zs) + 1 : Math.min(...zs) - 1; });
+      toast(b.dataset.act === 'front' ? 'Lagd överst' : 'Lagd underst');
+      return;
+    }
     case 'textSide': commit(() => { sel.textAt = sel.textAt === 'tail' ? 'head' : 'tail'; sel.lbl = null; }); return;
     case 'editText': editText(); return;
   }

@@ -23,7 +23,8 @@ export const KINDS = {
   pipe: { name: 'Rör', w: 3 },
   duct: { name: 'Kanal', w: 7 },
   signal: { name: 'Styrsignal', w: 1.4, dash: [6, 4] },
-  imp: { name: 'Mätledning', w: 1.2 }
+  imp: { name: 'Mätledning', w: 1.2 },
+  line: { name: 'Linje', w: 1.4 }
 };
 
 export const MEDIA = {
@@ -56,7 +57,12 @@ export const MEDIA = {
     { id: 'giv', name: 'Givarsignal', color: '#6a1b9a' },
     { id: 'bus', name: 'Buss/kommunikation', color: '#00695c' }
   ],
-  imp: [{ id: 'imp', name: 'Mätledning', color: '#555555' }]
+  imp: [{ id: 'imp', name: 'Mätledning', color: '#555555' }],
+  // Svarta hjälplinjer, t.ex. ett rör som fortsätter till ett annat plan. Ingen koppling till rör.
+  line: [
+    { id: 'linje', name: 'Linje heldragen', color: '#111111' },
+    { id: 'linje_s', name: 'Linje streckad', color: '#111111', dash: [6, 4] }
+  ]
 };
 
 export function mediumOf(kind, id) {

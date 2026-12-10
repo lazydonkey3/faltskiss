@@ -11,12 +11,12 @@ import { segIntersect, arcPts, rotPt } from './geom.js';
 import { isoTextWidth, isoTextStrokes, isoStrokeWidth } from './isofont.js';
 
 const INK = '#111111';
-const LAYER = { duct: 0, pipe: 1, signal: 2, imp: 3 };
+const LAYER = { duct: 0, pipe: 1, signal: 2, imp: 3, line: 4 };
 
 export function lineStyle(l) {
   const k = KINDS[l.kind] || KINDS.pipe;
   const m = mediumOf(l.kind, l.medium);
-  return { color: m.color, w: k.w, dash: k.dash || null };
+  return { color: m.color, w: k.w, dash: m.dash || k.dash || null };
 }
 
 function drawLine(out, l, halos) {
@@ -25,7 +25,7 @@ function drawLine(out, l, halos) {
   if (l.kind === 'duct') {
     out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, join: 'round', cap: 'butt' });
   } else {
-    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, dash: st.dash, join: 'round', cap: l.kind === 'pipe' ? 'butt' : 'round' });
+    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, dash: st.dash, join: 'round', cap: l.kind === 'pipe' || l.kind === 'line' ? 'butt' : 'round' });
   }
 }
 
@@ -33,20 +33,22 @@ function compPrims(out, project, c, opt) {
   const def = sym(c.type, project);
   const T = (x, y) => xf(c, x, y);
   const sw = 1.5;
-  const fillOf = (f) => (f ? INK : '#ffffff');
+  // fyll: 0 = vit, 1 = svart, 2 = vit bakgrundsyta utan kontur (gör symbolen täckande)
+  const fillOf = (f) => (f === 1 ? INK : '#ffffff');
+  const strokeOf = (f) => (f === 2 ? 'none' : INK);
   for (const d of def.draw) {
     const k = d[0];
     if (k === 'l' || k === 'd') out.push({ t: 'pl', pts: [T(d[1], d[2]), T(d[3], d[4])], stroke: INK, w: sw, dash: k === 'd' ? [3, 2.5] : null, cap: 'round' });
     else if (k === 'pl' || k === 'pg') {
       const pts = [];
       for (let i = 0; i < d[1].length; i += 2) pts.push(T(d[1][i], d[1][i + 1]));
-      out.push({ t: 'pl', pts, stroke: INK, w: sw, closed: k === 'pg', fill: k === 'pg' ? fillOf(d[2]) : null, join: 'round', cap: 'round' });
+      out.push({ t: 'pl', pts, stroke: k === 'pg' ? strokeOf(d[2]) : INK, w: sw, closed: k === 'pg', fill: k === 'pg' ? fillOf(d[2]) : null, join: 'round', cap: 'round' });
     } else if (k === 'c') {
       const p = T(d[1], d[2]);
-      out.push({ t: 'c', x: p.x, y: p.y, r: d[3], stroke: INK, w: sw, fill: fillOf(d[4]) });
+      out.push({ t: 'c', x: p.x, y: p.y, r: d[3], stroke: strokeOf(d[4]), w: sw, fill: fillOf(d[4]) });
     } else if (k === 'r') {
       const [x, y, w, h] = [d[1], d[2], d[3], d[4]];
-      out.push({ t: 'pl', pts: [T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], closed: true, stroke: INK, w: sw, fill: fillOf(d[5]), join: 'miter' });
+      out.push({ t: 'pl', pts: [T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], closed: true, stroke: strokeOf(d[5]), w: sw, fill: fillOf(d[5]), join: 'miter' });
     } else if (k === 'a') {
       out.push({ t: 'pl', pts: arcPts(d[1], d[2], d[3], d[4], d[5]).map((p) => T(p.x, p.y)), stroke: INK, w: sw * 0.9, cap: 'round' });
     } else if (k === 't') {
@@ -145,17 +147,22 @@ export function refTextPos(a) {
 }
 
 export function buildDisplay(project, sh, opt = {}) {
-  const out = [];
-  const lines = sh.lines.slice().sort((p, q) => (LAYER[p.kind] ?? 1) - (LAYER[q.kind] ?? 1));
+  // Ritordning: varje objekt kan ha z (standard 0). Utan z ritas allt som tidigare:
+  // kanaler, rör, signaler, mätledningar och linjer, sedan komponenter, pilar och texter.
+  const groups = [];
+  const zOf = (o) => o.z || 0;
+  const lines = sh.lines.map((l, i) => ({ l, i })).sort((p, q) => zOf(p.l) - zOf(q.l) || (LAYER[p.l.kind] ?? 1) - (LAYER[q.l.kind] ?? 1) || p.i - q.i).map((x) => x.l);
+  const noHalo = (l) => l.kind === 'imp' || l.kind === 'line';
   // Ledningar med brytning där de korsar utan förbindelse.
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
+    const out = [];
     const halos = [];
-    if (l.kind !== 'imp') {
+    if (!noHalo(l)) {
       const st = lineStyle(l);
       for (let j = 0; j < i; j++) {
         const u = lines[j];
-        if (u.kind === 'imp') continue;
+        if (noHalo(u)) continue;
         const uw = lineStyle(u).w;
         for (let s = 0; s < l.pts.length - 1; s++)
           for (let t = 0; t < u.pts.length - 1; t++) {
@@ -167,10 +174,7 @@ export function buildDisplay(project, sh, opt = {}) {
       }
     }
     drawLine(out, l, halos);
-  }
-  // Mätuttag via mätledning (ring) – skiljer sig från förgrening (fylld punkt).
-  // Givare som sitter direkt på ledningen (mätledning utan längd) ritas utan ring, som i driftkort.
-  for (const l of sh.lines)
+    // Mätuttag via mätledning (ring). Givare direkt på ledningen ritas utan ring, som i driftkort.
     for (const e of ['a', 'b'])
       if (l[e] && l[e].k === 'tap') {
         const p = l.pts[e === 'a' ? 0 : l.pts.length - 1];
@@ -178,11 +182,16 @@ export function buildDisplay(project, sh, opt = {}) {
         if (Math.hypot(p.x - q.x, p.y - q.y) < 1) continue;
         out.push({ t: 'c', x: p.x, y: p.y, r: 3.2, stroke: INK, w: 1.2, fill: '#ffffff' });
       }
+    groups.push({ z: zOf(l), order: i, out });
+  }
   // Förgreningar ritas inte med punkt (som i driftkort). De finns kvar i ritningsdatan, och en
   // korsning utan förbindelse syns ändå tydligt genom att den undre ledningen bryts.
-  for (const c of sh.comps) compPrims(out, project, c, opt);
-  for (const a of sh.arrows) arrowPrims(out, sh, a);
-  for (const t of sh.texts) out.push({ t: 'tx', x: t.x, y: t.y, text: t.text, s: t.size || 12, anchor: 'start', fill: INK, bold: false, halo: true });
+  sh.comps.forEach((c, i) => { const out = []; compPrims(out, project, c, opt); groups.push({ z: zOf(c), order: 1e5 + i, out }); });
+  sh.arrows.forEach((a, i) => { const out = []; arrowPrims(out, sh, a); groups.push({ z: zOf(a), order: 2e5 + i, out }); });
+  sh.texts.forEach((t, i) => groups.push({ z: zOf(t), order: 3e5 + i, out: [{ t: 'tx', x: t.x, y: t.y, text: t.text, s: t.size || 12, anchor: 'start', fill: INK, bold: false, halo: true }] }));
+  groups.sort((p, q) => p.z - q.z || p.order - q.order);
+  const out = [];
+  for (const g of groups) out.push(...g.out);
   return out;
 }
 

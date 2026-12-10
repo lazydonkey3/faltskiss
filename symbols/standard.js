@@ -28,7 +28,7 @@
  *   draw      ritprimitiver i lokala koordinater (y nedåt, symbolen centrerad kring 0,0):
  *               ["l",  x1, y1, x2, y2]                linje
  *               ["pl", [x,y, x,y, ...]]                polylinje (öppen)
- *               ["pg", [x,y, x,y, ...], fyll]          polygon (fyll 1 = svart, 0 = vit)
+ *               ["pg", [x,y, x,y, ...], fyll]          polygon (fyll 1 = svart, 0 = vit, 2 = vit yta utan kontur)
  *               ["c",  cx, cy, r, fyll]                cirkel
  *               ["r",  x, y, b, h, fyll]               rektangel
  *               ["a",  cx, cy, r, startGrad, slutGrad] cirkelbåge
@@ -178,7 +178,8 @@
       { id: 'h1', name: 'Höger övre', x: 16, y: -26, dir: 0, type: 'pipe' },
       { id: 'h2', name: 'Höger nedre', x: 16, y: 26, dir: 0, type: 'pipe' }
     ],
-    draw: [['l', -16, -32, -16, 32], ['l', 16, -32, 16, 32], ['a', 0, -32, 16, 180, 360], ['a', 0, 32, 16, 0, 180],
+    draw: [['c', 0, -32, 16, 2], ['c', 0, 32, 16, 2], ['r', -16, -32, 32, 64, 2],
+      ['l', -16, -32, -16, 32], ['l', 16, -32, 16, 32], ['a', 0, -32, 16, 180, 360], ['a', 0, 32, 16, 0, 180],
       ['l', -16, -32, 16, -32], ['l', -16, 32, 16, 32]]
   });
   S.push({
