@@ -1,0 +1,7 @@
+# Publiceras inte på GitHub Pages
+test-output/
+.claude/
+tools/__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini

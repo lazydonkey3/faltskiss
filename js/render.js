@@ -1,0 +1,261 @@
+// Bygger en visningslista (primitiver i världskoordinater) av ett ritningsblad.
+// Samma lista används för skärmen, SVG-export och PDF-export.
+//
+// Primitiver:
+//   { t:'pl', pts, stroke, w, dash, fill, closed, cap, join }
+//   { t:'c', x, y, r, stroke, w, fill }
+//   { t:'tx', x, y, text, s, anchor, fill, bold, halo, italic }
+
+import { KINDS, mediumOf, sym, xf, labelPos, attachments, portWorld } from './model.js';
+import { segIntersect, arcPts, rotPt } from './geom.js';
+import { isoTextWidth, isoTextStrokes, isoStrokeWidth } from './isofont.js';
+
+const INK = '#111111';
+const LAYER = { duct: 0, pipe: 1, signal: 2, imp: 3 };
+
+export function lineStyle(l) {
+  const k = KINDS[l.kind] || KINDS.pipe;
+  const m = mediumOf(l.kind, l.medium);
+  return { color: m.color, w: k.w, dash: k.dash || null };
+}
+
+function drawLine(out, l, halos) {
+  const st = lineStyle(l);
+  for (const h of halos) out.push(h);
+  if (l.kind === 'duct') {
+    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, join: 'miter', cap: 'butt' });
+  } else {
+    out.push({ t: 'pl', pts: l.pts, stroke: st.color, w: st.w, dash: st.dash, join: 'round', cap: l.kind === 'pipe' ? 'butt' : 'round' });
+  }
+}
+
+function compPrims(out, project, c, opt) {
+  const def = sym(c.type, project);
+  const T = (x, y) => xf(c, x, y);
+  const sw = 1.5;
+  const fillOf = (f) => (f ? INK : '#ffffff');
+  for (const d of def.draw) {
+    const k = d[0];
+    if (k === 'l' || k === 'd') out.push({ t: 'pl', pts: [T(d[1], d[2]), T(d[3], d[4])], stroke: INK, w: sw, dash: k === 'd' ? [3, 2.5] : null, cap: 'round' });
+    else if (k === 'pl' || k === 'pg') {
+      const pts = [];
+      for (let i = 0; i < d[1].length; i += 2) pts.push(T(d[1][i], d[1][i + 1]));
+      out.push({ t: 'pl', pts, stroke: INK, w: sw, closed: k === 'pg', fill: k === 'pg' ? fillOf(d[2]) : null, join: 'round', cap: 'round' });
+    } else if (k === 'c') {
+      const p = T(d[1], d[2]);
+      out.push({ t: 'c', x: p.x, y: p.y, r: d[3], stroke: INK, w: sw, fill: fillOf(d[4]) });
+    } else if (k === 'r') {
+      const [x, y, w, h] = [d[1], d[2], d[3], d[4]];
+      out.push({ t: 'pl', pts: [T(x, y), T(x + w, y), T(x + w, y + h), T(x, y + h)], closed: true, stroke: INK, w: sw, fill: fillOf(d[5]), join: 'miter' });
+    } else if (k === 'a') {
+      out.push({ t: 'pl', pts: arcPts(d[1], d[2], d[3], d[4], d[5]).map((p) => T(p.x, p.y)), stroke: INK, w: sw * 0.9, cap: 'round' });
+    } else if (k === 't') {
+      const p = T(d[1], d[2]);
+      out.push({ t: 'tx', x: p.x, y: p.y, text: d[3], s: d[4] || 8, anchor: 'middle', fill: INK, bold: true });
+    }
+  }
+  // Beteckning
+  const lp = labelPos(project, c);
+  const anchor = Math.abs(lp.dx) > Math.abs(lp.dy) * 1.2 ? (lp.dx > 0 ? 'start' : 'end') : 'middle';
+  if (c.tag) out.push({ t: 'tx', x: lp.x, y: lp.y, text: c.tag, s: 10.5, anchor, fill: INK, bold: false, halo: true, ref: { type: 'label', id: c.id } });
+  else if (!opt.export && !def.noTag) out.push({ t: 'tx', x: lp.x, y: lp.y, text: (def.prefix || '') + '?', s: 10, anchor, fill: '#9e9e9e', bold: false, halo: true });
+}
+
+export function compItems(project, c, opt = { export: true }) {
+  const out = [];
+  compPrims(out, project, c, opt);
+  return out;
+}
+
+export function arrowPrims(out, sh, a) {
+  if (a.kind === 'flow') {
+    const l = sh.lines.find((x) => x.id === a.line);
+    if (!l) return;
+    let seg = 0, bd = Infinity;
+    for (let i = 0; i < l.pts.length - 1; i++) {
+      const p = l.pts[i], q = l.pts[i + 1];
+      const minx = Math.min(p.x, q.x) - 0.5, maxx = Math.max(p.x, q.x) + 0.5, miny = Math.min(p.y, q.y) - 0.5, maxy = Math.max(p.y, q.y) + 0.5;
+      const inside = a.x >= minx && a.x <= maxx && a.y >= miny && a.y <= maxy;
+      const d = inside ? Math.abs((q.x - p.x) * (p.y - a.y) - (p.x - a.x) * (q.y - p.y)) / (Math.hypot(q.x - p.x, q.y - p.y) || 1) : Infinity;
+      if (d < bd) { bd = d; seg = i; }
+    }
+    const p = l.pts[seg], q = l.pts[seg + 1] || p;
+    const L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    let ux = (q.x - p.x) / L, uy = (q.y - p.y) / L;
+    if (a.rev) { ux = -ux; uy = -uy; }
+    const big = l.kind === 'duct' ? 1.5 : 1;
+    const len = 7 * big, hw = 5 * big;
+    const tip = { x: a.x + ux * len, y: a.y + uy * len };
+    const b1 = { x: a.x - ux * len + -uy * hw, y: a.y - uy * len + ux * hw };
+    const b2 = { x: a.x - ux * len - -uy * hw, y: a.y - uy * len - ux * hw };
+    if (a.style === 'chevron') {
+      // Flödesriktningsvisare: öppen vinkel i ledningens färg (som i SWE-komponenterna och driftkort).
+      const st = lineStyle(l);
+      const k = l.kind === 'duct' ? 1.4 : 1;
+      const first = l.pts[0], last = l.pts[l.pts.length - 1];
+      const atStart = Math.hypot(a.x - first.x, a.y - first.y) < 2;
+      const atEnd = atStart || Math.hypot(a.x - last.x, a.y - last.y) < 2;
+      // I en ledningsände: vinkeln ritas strax utanför änden i ledningens färg (som i driftkort).
+      // Mitt på en kanal: vit vinkel så att den syns mot kanalfärgen.
+      let c = { x: a.x + ux * 3 * k, y: a.y + uy * 3 * k };
+      if (atEnd) {
+        const sd = atStart ? 0 : l.pts.length - 2;
+        const p0 = l.pts[sd], p1 = l.pts[sd + 1];
+        const sl = Math.hypot(p1.x - p0.x, p1.y - p0.y) || 1;
+        let ox = (p1.x - p0.x) / sl, oy = (p1.y - p0.y) / sl;
+        if (atStart) { ox = -ox; oy = -oy; } // utåt från ledningen
+        const outflow = ox * ux + oy * uy > 0;
+        const dd = outflow ? 8 * k : 3 * k;
+        c = { x: a.x + ox * dd, y: a.y + oy * dd };
+      }
+      const pts = [
+        { x: c.x - ux * 6 * k - uy * 6 * k, y: c.y - uy * 6 * k + ux * 6 * k },
+        c,
+        { x: c.x - ux * 6 * k + uy * 6 * k, y: c.y - uy * 6 * k - ux * 6 * k }
+      ];
+      const color = !atEnd && l.kind === 'duct' ? '#ffffff' : st.color;
+      out.push({ t: 'pl', pts, stroke: color, w: l.kind === 'duct' ? 3 : 2.4, cap: 'round', join: 'miter' });
+      return;
+    }
+    out.push({ t: 'pl', pts: [tip, b1, b2], closed: true, fill: INK, stroke: INK, w: 1, join: 'miter', ref: { type: 'arrow', id: a.id } });
+  } else {
+    const dx = a.x2 - a.x1, dy = a.y2 - a.y1, L = Math.hypot(dx, dy) || 1;
+    const ux = dx / L, uy = dy / L;
+    const base = { x: a.x2 - ux * 9, y: a.y2 - uy * 9 };
+    out.push({ t: 'pl', pts: [{ x: a.x1, y: a.y1 }, base], stroke: INK, w: 1.4, cap: 'round' });
+    out.push({ t: 'pl', pts: [{ x: a.x2, y: a.y2 }, { x: base.x - uy * 4.5, y: base.y + ux * 4.5 }, { x: base.x + uy * 4.5, y: base.y - ux * 4.5 }], closed: true, fill: INK, stroke: INK, w: 1, join: 'miter' });
+    if (a.text) {
+      const tp = refTextPos(a);
+      out.push({ t: 'tx', x: tp.x, y: tp.y, text: a.text, s: 11, anchor: tp.anchor, fill: INK, bold: true, halo: true });
+    }
+  }
+}
+
+export function refTextPos(a) {
+  const dx = a.x2 - a.x1, dy = a.y2 - a.y1, L = Math.hypot(dx, dy) || 1;
+  let ux = dx / L, uy = dy / L;
+  let bx = a.x2, by = a.y2;
+  if (a.textAt === 'tail') { ux = -ux; uy = -uy; bx = a.x1; by = a.y1; }
+  let x = bx + ux * 5, y = by + uy * 5, anchor = 'middle';
+  if (Math.abs(ux) >= Math.abs(uy)) anchor = ux > 0 ? 'start' : 'end';
+  else y += uy > 0 ? 8 : -8;
+  if (a.lbl) { x += a.lbl.dx; y += a.lbl.dy; }
+  return { x, y, anchor };
+}
+
+export function buildDisplay(project, sh, opt = {}) {
+  const out = [];
+  const lines = sh.lines.slice().sort((p, q) => (LAYER[p.kind] ?? 1) - (LAYER[q.kind] ?? 1));
+  // Ledningar med brytning där de korsar utan förbindelse.
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const halos = [];
+    if (l.kind !== 'imp') {
+      const st = lineStyle(l);
+      for (let j = 0; j < i; j++) {
+        const u = lines[j];
+        if (u.kind === 'imp') continue;
+        const uw = lineStyle(u).w;
+        for (let s = 0; s < l.pts.length - 1; s++)
+          for (let t = 0; t < u.pts.length - 1; t++) {
+            const x = segIntersect(l.pts[s], l.pts[s + 1], u.pts[t], u.pts[t + 1], 3);
+            if (!x) continue;
+            const half = uw / 2 + 1.5;
+            halos.push({ t: 'pl', pts: [{ x: x.x - x.dir.x * half, y: x.y - x.dir.y * half }, { x: x.x + x.dir.x * half, y: x.y + x.dir.y * half }], stroke: '#ffffff', w: st.w + 9, cap: 'butt' });
+          }
+      }
+    }
+    drawLine(out, l, halos);
+  }
+  // Mätuttag via mätledning (ring) – skiljer sig från förgrening (fylld punkt).
+  // Givare som sitter direkt på ledningen (mätledning utan längd) ritas utan ring, som i driftkort.
+  for (const l of sh.lines)
+    for (const e of ['a', 'b'])
+      if (l[e] && l[e].k === 'tap') {
+        const p = l.pts[e === 'a' ? 0 : l.pts.length - 1];
+        const q = l.pts[e === 'a' ? l.pts.length - 1 : 0];
+        if (Math.hypot(p.x - q.x, p.y - q.y) < 1) continue;
+        out.push({ t: 'c', x: p.x, y: p.y, r: 3.2, stroke: INK, w: 1.2, fill: '#ffffff' });
+      }
+  // Förgreningar
+  for (const j of sh.junctions) {
+    const att = attachments(sh, (r) => r.k === 'jn' && r.j === j.id);
+    const l = att[0] && att[0].line;
+    const st = l ? lineStyle(l) : { color: INK, w: 2.6 };
+    const r = l && l.kind === 'duct' ? 6.5 : l && l.kind !== 'pipe' ? 3 : 4.6;
+    out.push({ t: 'c', x: j.x, y: j.y, r, stroke: st.color, w: 1, fill: l && l.kind === 'duct' ? INK : st.color });
+  }
+  for (const c of sh.comps) compPrims(out, project, c, opt);
+  for (const a of sh.arrows) arrowPrims(out, sh, a);
+  for (const t of sh.texts) out.push({ t: 'tx', x: t.x, y: t.y, text: t.text, s: t.size || 12, anchor: 'start', fill: INK, bold: false, halo: true });
+  return out;
+}
+
+// ------------------------------------------------------------------ SVG
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const n = (v) => Math.round(v * 100) / 100;
+
+export function itemsToSVG(items, opt = {}) {
+  const font = opt.font || "-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif";
+  let s = '';
+  for (const it of items) {
+    if (it.t === 'pl') {
+      const d = it.pts.map((p, i) => (i ? 'L' : 'M') + n(p.x) + ' ' + n(p.y)).join('') + (it.closed ? 'Z' : '');
+      s += `<path d="${d}" fill="${it.fill || 'none'}" stroke="${it.stroke || 'none'}" stroke-width="${n(it.w || 1)}"` +
+        (it.dash ? ` stroke-dasharray="${it.dash.map(n).join(' ')}"` : '') +
+        ` stroke-linejoin="${it.join || 'round'}" stroke-linecap="${it.cap || 'butt'}"/>`;
+    } else if (it.t === 'c') {
+      s += `<circle cx="${n(it.x)}" cy="${n(it.y)}" r="${n(it.r)}" fill="${it.fill || 'none'}" stroke="${it.stroke || 'none'}" stroke-width="${n(it.w || 1)}"/>`;
+    } else if (it.t === 'tx') {
+      // ISO-enkelstreckstext ritas som linjer; texten följer med som title för sökbarhet.
+      const strokes = isoTextStrokes(it.text, it.x, it.y, it.s, it.anchor || 'start');
+      const d = strokes.map((st) => st.map((p, i) => (i ? 'L' : 'M') + n(p.x) + ' ' + n(p.y)).join('')).join('');
+      const sw = isoStrokeWidth(it.s, it.bold);
+      if (!d) continue;
+      if (it.halo) s += `<path d="${d}" fill="none" stroke="#fff" stroke-width="${n(sw + Math.max(2.2, it.s * 0.28))}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      s += `<path d="${d}" fill="none" stroke="${it.fill || '#111'}" stroke-width="${n(sw)}" stroke-linecap="round" stroke-linejoin="round"><title>${esc(it.text)}</title></path>`;
+    }
+  }
+  return s;
+}
+
+// Liten förhandsvisning av en symbol för biblioteket.
+export function symbolPreviewSVG(project, def, size = 56) {
+  const items = [];
+  const c = { id: 'p', type: def.id, x: 0, y: 0, rot: 0, tag: '' };
+  compPrims(items, project, c, { export: true });
+  // portar som små ringar
+  for (const p of def.ports) {
+    const col = p.type === 'duct' ? '#1565c0' : p.type === 'signal' ? '#6a1b9a' : p.type === 'tap' ? '#555' : '#d32f2f';
+    items.push({ t: 'c', x: p.x, y: p.y, r: 2.2, stroke: col, w: 1, fill: '#fff' });
+  }
+  const b = def.bb;
+  const pad = 4;
+  const w = b.x1 - b.x0 + pad * 2, h = b.y1 - b.y0 + pad * 2;
+  const m = Math.max(w, h, 30);
+  const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;
+  return `<svg viewBox="${n(cx - m / 2)} ${n(cy - m / 2)} ${n(m)} ${n(m)}" width="${size}" height="${size}" aria-hidden="true">${itemsToSVG(items)}</svg>`;
+}
+
+export function textWidth(text, s) {
+  return isoTextWidth(text, s);
+}
+export { isoTextStrokes, isoStrokeWidth };
+
+export function itemsBBox(items) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; };
+  for (const it of items) {
+    if (it.t === 'pl') for (const p of it.pts) { add(p.x - it.w / 2, p.y - it.w / 2); add(p.x + it.w / 2, p.y + it.w / 2); }
+    else if (it.t === 'c') { add(it.x - it.r, it.y - it.r); add(it.x + it.r, it.y + it.r); }
+    else if (it.t === 'tx') {
+      const w = textWidth(it.text, it.s, it.bold);
+      const x = it.anchor === 'middle' ? it.x - w / 2 : it.anchor === 'end' ? it.x - w : it.x;
+      add(x, it.y - it.s * 0.6); add(x + w, it.y + it.s * 0.6);
+    }
+  }
+  if (x0 === Infinity) return null;
+  return { x0, y0, x1, y1 };
+}
+
+export { rotPt, portWorld };
