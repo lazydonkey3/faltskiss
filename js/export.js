@@ -1,8 +1,8 @@
 // Export: SVG, PDF, CSV (apparatlista) och projektfil. Import av projektfil.
 
-import { buildDisplay, itemsToSVG, itemsBBox, lineStyle } from './render.js';
+import { buildDisplay, itemsToSVG, itemsBBox, lineStyle, compItems } from './render.js';
 import { makePDF, pdfTextWidth } from './pdf.js';
-import { deviceList, embedSymbols, normalizeProject, mediumOf, KINDS } from './model.js';
+import { deviceList, embedSymbols, normalizeProject, mediumOf, KINDS, sym, categories } from './model.js';
 
 const PAGES = { A4: [841.89, 595.28], A3: [1190.55, 841.89] };
 
@@ -21,7 +21,7 @@ function scaleItems(items, s, ox, oy) {
 }
 
 // Sätter ritningen på ett liggande A4/A3-ark med ram, legend och namnruta.
-export function composePage(project, sheet, size = 'A4') {
+export function composePage(project, sheet, size = 'A4', opts = {}) {
   const [W, H] = PAGES[size] || PAGES.A4;
   const M = 22, TB = 74;
   const items = [];
@@ -30,6 +30,11 @@ export function composePage(project, sheet, size = 'A4') {
 
   const draw = buildDisplay(project, sheet, { export: true });
   const area = { x: M + 10, y: M + 10, w: W - 2 * M - 20, h: H - 2 * M - TB - 24 };
+  // Förklaringar (endast PDF): ruta uppe till höger, ritningen får resten av ytan.
+  if (opts.legend) {
+    const lg = legendItems(project, sheet, W - M, M, H - 2 * M - TB - 14);
+    if (lg) { items.push(...lg.items); area.w -= lg.w + 10; }
+  }
   const bb = itemsBBox(draw);
   if (bb) {
     const bw = Math.max(bb.x1 - bb.x0, 1), bh = Math.max(bb.y1 - bb.y0, 1);
@@ -92,6 +97,45 @@ export function composePage(project, sheet, size = 'A4') {
   return { w: W, h: H, items };
 }
 
+// Förklaringar: varje använd symbol med sitt namn – inga fabrikat eller övrig information.
+function legendItems(project, sheet, right, top, maxH) {
+  const seen = new Map();
+  for (const c of sheet.comps) {
+    const def = sym(c.type, project);
+    if (def.noTag || seen.has(c.type)) continue;
+    seen.set(c.type, def);
+  }
+  if (!seen.size) return null;
+  const catOrder = categories().map((c) => c.id);
+  const defs = [...seen.values()].sort((a, b) => (catOrder.indexOf(a.cat) - catOrder.indexOf(b.cat)) || a.name.localeCompare(b.name, 'sv'));
+  const rowH = 17, symW = 24, symH = 13, fs = 7.5, headH = 22;
+  const perCol = Math.max(1, Math.floor((maxH - headH - 6) / rowH));
+  const cols = Math.ceil(defs.length / perCol);
+  const nameW = Math.min(118, Math.max(...defs.map((d) => pdfTextWidth(d.name, fs))) + 4);
+  const colW = 8 + symW + 8 + nameW;
+  const w = cols * colW + 6;
+  const x0 = right - w, out = [];
+  const rows = Math.min(perCol, defs.length);
+  const h = headH + rows * rowH + 6;
+  out.push({ t: 'pl', pts: [{ x: x0, y: top }, { x: right, y: top }, { x: right, y: top + h }, { x: x0, y: top + h }], closed: true, fill: '#ffffff', stroke: '#111', w: 0.8, join: 'miter' });
+  out.push({ t: 'tx', x: x0 + 8, y: top + 11, text: 'FÖRKLARINGAR', s: 10, anchor: 'start', fill: '#111' });
+  out.push({ t: 'pl', pts: [{ x: x0 + 8, y: top + 17 }, { x: x0 + 8 + pdfTextWidth('FÖRKLARINGAR', 10), y: top + 17 }], stroke: '#111', w: 0.6 });
+  defs.forEach((def, i) => {
+    const col = Math.floor(i / perCol), row = i % perCol;
+    const cx = x0 + 6 + col * colW + 8 + symW / 2, cy = top + headH + row * rowH + rowH / 2;
+    const its = compItems(project, { id: 'lg', type: def.id, x: 0, y: 0, rot: 0, tag: '' });
+    const bb = itemsBBox(its);
+    if (bb) {
+      const sc = Math.min(symW / Math.max(bb.x1 - bb.x0, 1), symH / Math.max(bb.y1 - bb.y0, 1), 0.6);
+      out.push(...scaleItems(its, sc, cx - ((bb.x0 + bb.x1) / 2) * sc, cy - ((bb.y0 + bb.y1) / 2) * sc));
+    }
+    let name = def.name;
+    while (name.length > 3 && pdfTextWidth(name, fs) > nameW) name = name.slice(0, -2) + '…';
+    out.push({ t: 'tx', x: cx + symW / 2 + 8, y: cy, text: name, s: fs, anchor: 'start', fill: '#111' });
+  });
+  return { items: out, w };
+}
+
 export function sheetSVG(project, sheet, size = 'A4') {
   const pg = composePage(project, sheet, size);
   const mm = size === 'A3' ? ['420mm', '297mm'] : ['297mm', '210mm'];
@@ -102,7 +146,7 @@ export function sheetSVG(project, sheet, size = 'A4') {
 const escX = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 
 export function sheetPDF(project, sheets, size = 'A4') {
-  return makePDF(sheets.map((s) => composePage(project, s, size)), { title: project.name });
+  return makePDF(sheets.map((s) => composePage(project, s, size, { legend: true })), { title: project.name });
 }
 
 export function deviceCSV(project) {
