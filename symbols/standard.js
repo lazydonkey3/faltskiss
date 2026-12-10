@@ -182,7 +182,7 @@
   });
   S.push({
     id: 'expkarl', name: 'Expansionskärl', cat: 'ror', prefix: 'EXP', keywords: ['expansion', 'tryckkärl', 'kärl'],
-    tap: 'm', tapGap: 0, label: [12, -16],
+    tap: 'm', tapGap: 0, label: [0, -35],
     ports: [{ id: 'm', name: 'Anslutning', x: 0, y: 0, dir: 90, type: 'tap' }],
     draw: [['l', 0, 0, 0, -6], ['l', -6, -10, -6, -22], ['l', 6, -10, 6, -22], ['a', 0, -10, 6, 0, 180], ['a', 0, -22, 6, 180, 360],
       ['l', -6, -16, 6, -16]]
@@ -218,19 +218,19 @@
   });
   S.push({
     id: 'aluft', name: 'Avluftningsventil', cat: 'ror', prefix: 'AL', keywords: ['avluftare', 'luftare', 'automatluftare'],
-    tap: 'm', tapGap: 0, label: [10, -12],
+    tap: 'm', tapGap: 0, label: [0, -21],
     ports: [{ id: 'm', name: 'Anslutning', x: 0, y: 0, dir: 90, type: 'tap' }],
     draw: [['l', 0, 0, 0, -12], ['a', 0, -9, 5, 180, 360]]
   });
   S.push({
     id: 'mp', name: 'Tryckmätare (manometer)', cat: 'ror', prefix: 'MP', keywords: ['manometer', 'tryckmätare', 'mp'],
-    tap: 'm', tapGap: 0, label: [10, -14],
+    tap: 'm', tapGap: 0, label: [0, -26],
     ports: [{ id: 'm', name: 'Mätpunkt', x: 0, y: 0, dir: 90, type: 'tap' }],
     draw: [['l', 0, 0, 0, -9], ['c', 0, -14, 5, 0], ['l', -3, -11, 3, -17]]
   });
   S.push({
     id: 'mt', name: 'Termometer', cat: 'ror', prefix: 'MT', keywords: ['termometer', 'mt'],
-    tap: 'm', tapGap: 0, label: [10, -12],
+    tap: 'm', tapGap: 0, label: [0, -25],
     ports: [{ id: 'm', name: 'Mätpunkt', x: 0, y: 0, dir: 90, type: 'tap' }],
     draw: [['l', 0, 0, 0, -18], ['l', -4, -6, 4, -10], ['l', -4, -10, 4, -14], ['l', -4, -14, 4, -18]]
   });
@@ -354,7 +354,7 @@
   // Givare med mätställe i rör eller kanal: kon på skaft ned mot ledningen.
   function tapSensor(id, name, prefix, keywords, extra) {
     S.push({
-      id: id, name: name, cat: 'givare', prefix: prefix, keywords: keywords, tap: 'm', tapGap: 0, label: [10, -14],
+      id: id, name: name, cat: 'givare', prefix: prefix, keywords: keywords, tap: 'm', tapGap: 0, label: [0, -25],
       ports: [{ id: 'm', name: 'Mätpunkt', x: 0, y: 16, dir: 90, type: 'tap' }, sig(0, -18, 270)],
       draw: cone(0, 0).concat([['l', 0, 0, 0, 16]], extra || [])
     });
@@ -367,7 +367,7 @@
   tapSensor('gx_kanal', 'Givare övrigt (kanal/rör)', 'GX', ['co2 kanal', 'koncentration', 'övrigt', 'ubk']);
   S.push({
     id: 'gdp', name: 'Differenstryckgivare', cat: 'givare', prefix: 'GP', keywords: ['dp', 'differenstryck', 'tryckskillnad', 'gdp'],
-    tap: 'plus', tapGap: 0, label: [12, -14],
+    tap: 'plus', tapGap: 0, label: [0, -25],
     ports: [
       { id: 'plus', name: '+ (högtryck)', x: -9, y: 16, dir: 90, type: 'tap' },
       { id: 'minus', name: '− (lågtryck)', x: 9, y: 16, dir: 90, type: 'tap' },
@@ -379,7 +379,7 @@
   // Rumsmonterade givare: konen utan skaft, signal nedåt (fig. 5:16 x.2).
   function roomSensor(id, name, prefix, keywords, extra) {
     S.push({
-      id: id, name: name, cat: 'givare', prefix: prefix, keywords: keywords, label: [10, -12],
+      id: id, name: name, cat: 'givare', prefix: prefix, keywords: keywords, label: [0, -22],
       ports: [sig(0, 0, 90)],
       draw: cone(0, 0).concat(extra || [])
     });
@@ -390,7 +390,7 @@
   roomSensor('gn', 'Närvarogivare', 'GX', ['närvaro', 'rörelsevakt', 'pir']);
   S.push({
     id: 'gt_ute', name: 'Utegivare (temperatur)', cat: 'givare', prefix: 'GT', keywords: ['utomhus', 'utetemperatur', 'utegivare'],
-    label: [-14, -12],
+    label: [0, -22],
     ports: [sig(0, 0, 90)],
     draw: cone(0, 0).concat([['l', 7, -6, 13, -6], ['l', 13, -18, 13, 4], ['l', 13, -16, 18, -20], ['l', 13, -9, 18, -13],
       ['l', 13, -2, 18, -6], ['l', 13, 4, 18, 0]])

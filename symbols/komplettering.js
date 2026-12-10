@@ -109,7 +109,7 @@
   });
   S.push({
     id: 'mq', name: 'Energimätare', cat: 'ror', prefix: 'MQ', keywords: ['energimätare', 'mätare', 'värmemängdsmätare', 'mq', 'm-bus'],
-    tap: 'm', tapGap: 0, label: [12, -16],
+    tap: 'm', tapGap: 0, label: [0, -29],
     ports: [{ id: 'm', name: 'Mätpunkt', x: 0, y: 0, dir: 90, type: 'tap' }, sig(0, -22, 270, 'bus', 'M-bus/kommunikation')],
     draw: [['l', 0, 0, 0, -8], ['r', -7, -22, 14, 14, 0], ['r', -4.5, -19.5, 9, 5, 0]]
   });
@@ -176,13 +176,13 @@
   // ============================================================== GIVARE / RUM
   S.push({
     id: 'gx_lux', name: 'Ljusgivare (lux)', cat: 'givare', prefix: 'GX', keywords: ['lux', 'ljus', 'ljussensor', 'belysning'],
-    label: [12, -12],
+    label: [4, -29],
     ports: [sig(0, 0, 90)],
     draw: cone(0, 0).concat(arrow(-22, -24, -9, -15), arrow(-24, -14, -11, -7))
   });
   S.push({
     id: 'skymning', name: 'Skymningsrelä', cat: 'givare', prefix: 'GX', keywords: ['skymning', 'skymningsrelä', 'ljus', 'ute'],
-    label: [-14, -12],
+    label: [0, -29],
     ports: [sig(0, 0, 90)],
     draw: cone(0, 0).concat(arrow(-22, -24, -9, -15), arrow(-24, -14, -11, -7),
       [['l', 13, -18, 13, 4], ['l', 13, -16, 18, -20], ['l', 13, -9, 18, -13], ['l', 13, -2, 18, -6], ['l', 13, 4, 18, 0], ['l', 7, -6, 13, -6]])

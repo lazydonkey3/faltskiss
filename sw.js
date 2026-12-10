@@ -1,6 +1,6 @@
 // Service worker: gör att appen öppnas och fungerar helt utan nät efter första besöket.
 // Höj CACHE_VERSION när någon fil ändras, så hämtas nya versionen vid nästa start med nät.
-const CACHE_VERSION = 'faltskiss-v6';
+const CACHE_VERSION = 'faltskiss-v7';
 const DEV = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 const FILES = [
   './',
